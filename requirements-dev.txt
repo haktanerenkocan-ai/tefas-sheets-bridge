@@ -1,2 +1,3 @@
+# Geliştirme ve test bağımlılıkları (CI bu dosyayı kullanır)
 -r requirements.txt
-pytest==8.3.4
+pytest==9.2.0
