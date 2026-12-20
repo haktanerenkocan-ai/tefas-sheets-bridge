@@ -1,6 +1,6 @@
-# TEFAS Sheets Bridge & Portföy Yönetim Sistemi (PYS) — `v7.1.3`
+# TEFAS Sheets Bridge & Portföy Yönetim Sistemi (PYS) — `v7.1.4`
 
-[![Version](https://img.shields.io/badge/version-v7.1.3-blue)](https://github.com/haktanerenkocan-ai/tefas-sheets-bridge/releases)
+[![Version](https://img.shields.io/badge/version-v7.1.4-blue)](https://github.com/haktanerenkocan-ai/tefas-sheets-bridge/releases)
 [![Data Source: pytefas](https://img.shields.io/badge/data%20source-pytefas-009688?logo=python&logoColor=white)](https://github.com/mirzazad/pytefas)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-orange)](LICENSE)
