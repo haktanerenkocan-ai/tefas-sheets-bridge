@@ -73,10 +73,17 @@ def test_normal_fetch_and_cache(monkeypatch):
     assert r2.get_json() == {"AFT": 1.05}
     assert calls["count"] == 1
 
+    # Bekleme süresi dolmadan gelen force=1 cache'i korumalı
+    r_cd = client.get("/toplu_fiyat?kodlar=AFT&force=1")
+    assert r_cd.status_code == 200
+    assert r_cd.get_json() == {"AFT": 1.05}
+    assert calls["count"] == 1
+
     # Bekleme süresi dolduktan sonra force=1 cache'i atlamalı
     monkeypatch.setattr(bridge, "LAST_LIVE_FETCH_TS", time.time() - bridge.FORCE_COOLDOWN_SEC - 1)
     r3 = client.get("/toplu_fiyat?kodlar=AFT&force=1")
     assert r3.status_code == 200
+    assert r3.get_json() == {"AFT": 1.05}
     assert calls["count"] == 2
 
 
