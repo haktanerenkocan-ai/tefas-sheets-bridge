@@ -769,6 +769,7 @@ HTML_PANEL = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#090d16">
 <title>{{ app_title }} // Finans API Merkezi</title>
 <style>
   :root {
