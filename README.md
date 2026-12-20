@@ -85,12 +85,13 @@ tefas-sheets-bridge/
 3. **API Bilgilerini Bağlayın:** Kopyaladığınız tabloda **Uzantılar > Apps Script** menüsünü açın, en üstteki `CONFIG` bölümüne kendi sunucu adresinizi yazıp kaydedin:
    ```javascript
    var CONFIG = {
-     API_URL: "[https://SIZIN-SERVIS-ADINIZ.onrender.com](https://SIZIN-SERVIS-ADINIZ.onrender.com)",
+     API_URL: "https://SIZIN-SERVIS-ADINIZ.onrender.com",
      API_KEY: "", // Önerilen: Script Properties ("API_KEY") kullanın
      ...
    };
    ```
    Ardından **Proje Ayarları > Komut Dosyası Özellikleri (Script Properties)** bölümüne `API_KEY` adıyla Render'daki `ADMIN_TOKEN` değerinizi ekleyin *(boş bırakılırsa yedek olarak `CONFIG.API_KEY` okunur)*.
+   > `CONFIG.API_URL` doldurulana kadar fiyat hücrelerinde `Bağlantı bekleniyor` yazar; bu normaldir.
 4. **Sayfayı Yenileyin:** E-Tablo sekmesini yenilediğinizde üst menüde **📊 Portföy Yöneticisi** menüsü görünecek ve örnek fonların fiyatları otomatik çekilecektir.
 
 ---
@@ -108,7 +109,7 @@ tefas-sheets-bridge/
 
 ### Seçenek B: Yerel Bilgisayar (Windows / Linux / macOS)
 ```bash
-git clone [https://github.com/haktanerenkocan-ai/tefas-sheets-bridge.git](https://github.com/haktanerenkocan-ai/tefas-sheets-bridge.git)
+git clone https://github.com/haktanerenkocan-ai/tefas-sheets-bridge.git
 cd tefas-sheets-bridge
 
 python -m venv .venv
@@ -187,7 +188,7 @@ Sunucu kök adresine (`https://SIZIN-SERVIS-ADINIZ.onrender.com/`) tarayıcıdan
 | `I` | `MANUEL` | İstisnai tasfiye nakit ödemeleri (`C` boş bırakılıp `MANUEL > 0` girilirse fon `ANA_SAYFA` üst satırından kaldırıldığında arşivlenir; `Satış` satırlarında da kullanılabilir) |
 
 ### İsteğe Bağlı Google Drive Yedekleme İzni
-Temel `apps_script.js` dosyası gizlilik gereği yalnızca aktif E-Tablo ve harici API erişimi izinlerini ister; tam Google Drive izni talep etmez. Haftalık otomatik yedekleme kullanmak isterseniz Apps Script projenize depodaki **`opsiyonel_drive_yedek.gs`** dosyasını ekleyip `otomatikYedekAlVeTemizle` fonksiyonu için haftalık tetikleyici kurabilirsiniz. Modül; ana betikle uyumlu çalışarak klasör adı (`BACKUP_FOLDER_NAME`), saklama süresi (`BACKUP_RETENTION_DAYS`), saat dilimi (`TIMEZONE`) ve bildirim başlığını (`MENU_NAME`) doğrudan ana `CONFIG` nesnesinden okur *(tanımlı değilse varsayılan değerlere düşer)*. `LockService` ile çakışma çözümü, `isTrashed` koruması, güvenli temizleme öneki (`" - Yedek ("`), yedek saklama (retention) mantığı ve gelişmiş hata/log yönetimi içerir.
+Temel `apps_script.js` dosyası gizlilik gereği yalnızca aktif E-Tablo ve harici API erişimi izinlerini ister; tam Google Drive izni talep etmez. Haftalık otomatik yedekleme kullanmak isterseniz Apps Script projenize depodaki **`opsiyonel_drive_yedek.gs`** dosyasını ekleyip `otomatikYedekAlVeTemizle` fonksiyonu için haftalık tetikleyici kurabilirsiniz. Modül; klasör adı (`BACKUP_FOLDER_NAME`), saklama süresi (`BACKUP_RETENTION_DAYS`), saat dilimi (`TIMEZONE`) ve bildirim başlığını (`MENU_NAME`) ana `CONFIG` nesnesinden okur *(tanımlı değilse varsayılan değerlere düşer)*. `LockService` ile çakışmayı önler ve yalnızca `" - Yedek ("` ad kalıbındaki, saklama süresi dolmuş yedek kopyalarını çöp kutusuna taşır.
 
 ### Önerilen Zamanlayıcılar (Apps Script Triggers)
 | Fonksiyon | Tetikleyici Türü | Önerilen Sıklık | Görevi |
@@ -213,8 +214,8 @@ Temel `apps_script.js` dosyası gizlilik gereği yalnızca aktif E-Tablo ve hari
 - **🔄 Fiyatları Yenile (Canlı):** Önbelleği atlayarak (`force=1`) TEFAS'tan anlık veri çekimini tetikler (`FORCE_COOLDOWN_SEC`, varsayılan 45 sn bekleme süresine tabidir).
 - **⚡ Sunucuyu Uyandır:** Sunucu bağlantısını elle test eder.
 - **DATA Veri Doğrulama (`dataDogrulamaKur`):** `DATA` sayfası için otomatik veri doğrulama kurallarını (işlem türü açılır listesi vb.) kurar.
-- **🧹 Bitenleri Arşivle:** Kapanmış pozisyonları kısmi tasfiyelerin erken kapatılmasını önleyerek `BITEN_ISLEMLER` sekmesine kırık satır referansı oluşmaması için **tutarlı değer olarak** yazar, yazımı doğrular ve yalnızca taşınan satırları alttan üste silerek `DATA` içindeki aktif satırların formüllerini korur. Tanınmayan işlem türü veya türü boş bırakılmış ancak adet/tutar girilmiş (`MANUEL` boş) bir satır varsa güvenlik için işlemi durdurur.
-- **📈 Günlük Kayıt Al & 📆 Aylık Performans Mühürle:** Güçlendirilmiş doğrulama ve loglama desteğiyle günlük ve aylık kayıtları `GMT+3` saat diliminde, mükerrer satır oluşturmadan `ARSIV` sekmesine işler.
+- **🧹 Bitenleri Arşivle:** Kapanmış pozisyonları `BITEN_ISLEMLER` sekmesine **değer olarak** yazar (kırık satır referansı oluşmaz), yazımı doğrular ve ancak ondan sonra yalnızca taşınan satırları alttan üste silerek `DATA` içindeki aktif satırların formüllerini korur. Kalan bakiyesi olan kısmi tasfiyeler arşive taşınmaz. Tanınmayan işlem türü veya türü boş bırakılmış ancak adet/tutar girilmiş (`MANUEL` boş) bir satır varsa güvenlik için işlemi durdurur.
+- **📈 Günlük Kayıt Al & 📆 Aylık Performans Mühürle:** Günlük ve aylık kayıtları `GMT+3` saat diliminde, mükerrer satır oluşturmadan `ARSIV` sekmesine işler. Aylık mühür, performans hücrelerinden biri boş veya geçersizse kaydetmeden uyarı verir.
 
 ---
 
@@ -234,7 +235,7 @@ Kimlik doğrulama aktifken (`ADMIN_TOKEN` doluysa) veri ve yönetim uç noktalar
 
 ```bash
 curl -H "X-Api-Key: GIZLI_ANAHTAR" \
-  "[https://SIZIN-SERVIS-ADINIZ.onrender.com/toplu_fiyat?kodlar=GTL,KZL,AFT](https://SIZIN-SERVIS-ADINIZ.onrender.com/toplu_fiyat?kodlar=GTL,KZL,AFT)"
+  "https://SIZIN-SERVIS-ADINIZ.onrender.com/toplu_fiyat?kodlar=GTL,KZL,AFT"
 ```
 
 ---
@@ -263,7 +264,7 @@ curl -H "X-Api-Key: GIZLI_ANAHTAR" \
 
 - **Hücrede `#ERROR! Geçersiz işlem türü` yazıyor:** `DATA!C:C` sütununda izin verilen türler (`Alış`, `Alım`, `Satış`, `Satım`, `Temettü`, `Kupon`, `Bedelsiz`, `Tasfiye`) dışında bir ifade yazılmıştır. Üst menüdeki `dataDogrulamaKur` aracını çalıştırarak açılır liste doğrulaması ekleyebilirsiniz.
 - **Arşivlemede "işlem türü boş bırakılmış ancak adet/tutar girilmiş" uyarısı çıkıyor:** İlgili satırda `DATA!C` ve `MANUEL` (`I`) boşken `ADET` veya `TUTAR` doludur. Uygun işlem türünü seçin (ör. `Alış`, `Satış`, `Tasfiye`) veya manuel tasfiye tutarını `I` sütununa taşıyın.
-- **Fiyat yerine `HATA` görünüyor veya sunucu `502` / `503` / `504` dönüyor:** TEFAS dakikada 6 istek sınırı uygular ve canlı yenileme (`force=1`) isteklerinde `FORCE_COOLDOWN_SEC` (varsayılan 45 sn) bekleme devrededir. Yenile düğmesine art arda basmayın, `Retry-After` süresi kadar (varsayılan 60 sn) bekleyin. Kısmi kesintilerde yanlış `KOD YOK` uyarısı üretilmez; bağlantı sorunları `403`, `502`, `503` ve `504` için açıklayıcı mesajlarla raporlanır ve tablo bu sırada son iyi değeri `(Yedek)` etiketiyle gösterir.
+- **Fiyat yerine `HATA` görünüyor veya sunucu `503` dönüyor (Render uyanırken `502` / `504` de görülebilir):** TEFAS dakikada 6 istek sınırı uygular ve canlı yenileme (`force=1`) isteklerinde `FORCE_COOLDOWN_SEC` (varsayılan 45 sn) bekleme devrededir. Yenile düğmesine art arda basmayın, `Retry-After` süresi kadar (varsayılan 60 sn) bekleyin. Kısmi kesintilerde yanlış `KOD YOK` uyarısı üretilmez; tablo bu sırada son iyi değeri `(Yedek)` etiketiyle gösterir.
 - **Hücrede `YETKİSİZ (403)` yazıyor:** Render'daki `ADMIN_TOKEN` ile Apps Script'teki `API_KEY` (Script Properties veya yedek olarak `CONFIG.API_KEY`) uyuşmuyor.
 - **İlk açılışta zaman aşımı veya `(Yedek)` etiketi görünüyor:** Render ücretsiz servisi uykudan uyanıyor olabilir. `apiUyandir` tetikleyicisini 10–15 dakikada bir çalışacak şekilde kurun.
 
