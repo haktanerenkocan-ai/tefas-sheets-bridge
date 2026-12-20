@@ -1,5 +1,5 @@
 # ============================================================
-# TEFAS Sheets Bridge (v7.1.2)
+# TEFAS Sheets Bridge (v7.1.3)
 # Copyright (C) 2026 Haktan Eren Koçan (haktanerenkocan@gmail.com)
 # Lisans: GNU Affero General Public License v3.0 (AGPL-3.0)
 # ============================================================
@@ -23,7 +23,7 @@ tefas_crawler = Crawler()
 # ============================================================
 # ORTAM DEĞİŞKENLERİ & YAPILANDIRMA
 # ============================================================
-APP_VERSION = "v7.1.2"
+APP_VERSION = "v7.1.3"
 APP_TITLE = os.environ.get("APP_TITLE", "TEFAS SHEETS BRIDGE")
 APP_SUBTITLE = os.environ.get("APP_SUBTITLE", "Açık Kaynak TEFAS Veri Köprüsü & Canlı İzleme Paneli")
 DEFAULT_FUNDS_RAW = os.environ.get("DEFAULT_FUNDS", "AFT,GUH,KZL,GTL,AK3")
@@ -36,6 +36,7 @@ UNAUTH_RATE_LIMIT_PER_MIN = int(os.environ.get("UNAUTH_RATE_LIMIT_PER_MIN", 20))
 LOOKBACK_DAYS = int(os.environ.get("LOOKBACK_DAYS", 15))
 FETCH_LOCK_WAIT_SEC = float(os.environ.get("FETCH_LOCK_WAIT_SEC", 10))
 TEFAS_RATE_LIMIT_COOLDOWN_SEC = int(os.environ.get("TEFAS_RATE_LIMIT_COOLDOWN_SEC", 60))
+FORCE_COOLDOWN_SEC = max(0, int(os.environ.get("FORCE_COOLDOWN_SEC", 45))) # Zorla yenileme (force=1) bekleme süresi (sn); 0 = kapalı
 
 # Türkiye Saat Dilimi (GMT+3)
 TR_TZ = timezone(timedelta(hours=3))
@@ -55,6 +56,10 @@ RATE_LIMIT_BUCKETS = {}
 
 # Son 12 İsteği Tutan Hafif Log Kuyruğu
 ISLEM_LOGLARI = deque(maxlen=12)
+
+# Son Başarılı Canlı TEFAS Çekim Zamanı (force=1 cooldown ve /health için)
+LAST_LIVE_FETCH_TS = 0.0
+LAST_LIVE_FETCH_STR = "-"
 
 # TEFAS Sağlık Durumu & Hız Sınırı Bekleme Penceresi
 TEFAS_COOLDOWN_UNTIL = 0.0
@@ -110,6 +115,15 @@ def _extract_retry_after(exc, default=None):
         except ValueError:
             pass
     return fallback
+
+
+def _get_force_cooldown_remaining(simdi=None):
+    # Bu yardımcı yalnızca STATE_LOCK tutulurken çağrılmalıdır.
+    if FORCE_COOLDOWN_SEC <= 0 or LAST_LIVE_FETCH_TS <= 0:
+        return 0
+    t = time.time() if simdi is None else simdi
+    kalan = (LAST_LIVE_FETCH_TS + FORCE_COOLDOWN_SEC) - t
+    return max(0, int(math.ceil(kalan))) if kalan > 0 else 0
 
 
 def simdi_str():
@@ -271,7 +285,7 @@ def _error_503_response(hata_bilgisi=None):
 
 
 def get_pytefas_data(kodlar, force_refresh=False):
-    global TEFAS_DURUM, TEFAS_COOLDOWN_UNTIL
+    global TEFAS_DURUM, TEFAS_COOLDOWN_UNTIL, LAST_LIVE_FETCH_TS, LAST_LIVE_FETCH_STR
     simdi = time.time()
     zaman_etiketi = simdi_str()
 
@@ -279,14 +293,24 @@ def get_pytefas_data(kodlar, force_refresh=False):
     sonuclar_degisim = {}
     detaylar = {}
 
-    if not force_refresh:
+    effective_force = force_refresh
+    force_cooldown_kalan = 0
+    if force_refresh:
+        with STATE_LOCK:
+            cd_kalan = _get_force_cooldown_remaining(simdi)
+        if cd_kalan > 0:
+            effective_force = False
+            force_cooldown_kalan = cd_kalan
+
+    if not effective_force:
         with STATE_LOCK:
             eksik_kodlar = _fill_from_cache(kodlar, simdi, sonuclar_fiyat, sonuclar_degisim, detaylar)
     else:
         eksik_kodlar = list(kodlar)
 
     if not eksik_kodlar:
-        return sonuclar_fiyat, sonuclar_degisim, detaylar, False, None
+        meta = {"force_cooldown_kalan": force_cooldown_kalan}
+        return sonuclar_fiyat, sonuclar_degisim, detaylar, False, None, meta
 
     # TEFAS hız sınırı bekleme penceresindeyse kilidi ve dış isteği pas geçip hızlı dön
     with STATE_LOCK:
@@ -298,7 +322,8 @@ def get_pytefas_data(kodlar, force_refresh=False):
             "retry_after": cooldown_kalan,
             "mesaj": f"TEFAS hız sınırına takıldı. Lütfen {cooldown_kalan} saniye bekleyip tekrar deneyin."
         }
-        return sonuclar_fiyat, sonuclar_degisim, detaylar, (not herhangi_ok), hata_bilgisi
+        meta = {"force_cooldown_kalan": force_cooldown_kalan}
+        return sonuclar_fiyat, sonuclar_degisim, detaylar, (not herhangi_ok), hata_bilgisi, meta
 
     # Aynı anda yalnızca tek thread TEFAS çekimi yapar (single-flight)
     acquired = FETCH_LOCK.acquire(timeout=max(0.5, FETCH_LOCK_WAIT_SEC))
@@ -309,18 +334,28 @@ def get_pytefas_data(kodlar, force_refresh=False):
             "retry_after": 5,
             "mesaj": "TEFAS sorgusu şu an devam ediyor. Lütfen birkaç saniye sonra tekrar deneyin."
         }
-        return sonuclar_fiyat, sonuclar_degisim, detaylar, (not herhangi_ok), hata_bilgisi
+        meta = {"force_cooldown_kalan": force_cooldown_kalan}
+        return sonuclar_fiyat, sonuclar_degisim, detaylar, (not herhangi_ok), hata_bilgisi, meta
 
     try:
         simdi = time.time()
         zaman_etiketi = simdi_str()
 
+        # Beklerken önceki thread canlı çekim yapmış olabilir (force=1 spam koruması)
+        if effective_force:
+            with STATE_LOCK:
+                cd_kalan = _get_force_cooldown_remaining(simdi)
+            if cd_kalan > 0:
+                effective_force = False
+                force_cooldown_kalan = cd_kalan
+
         # Beklerken önceki thread önbelleği doldurmuş olabilir
-        if not force_refresh:
+        if not effective_force:
             with STATE_LOCK:
                 eksik_kodlar = _fill_from_cache(eksik_kodlar, simdi, sonuclar_fiyat, sonuclar_degisim, detaylar)
             if not eksik_kodlar:
-                return sonuclar_fiyat, sonuclar_degisim, detaylar, False, None
+                meta = {"force_cooldown_kalan": force_cooldown_kalan}
+                return sonuclar_fiyat, sonuclar_degisim, detaylar, False, None, meta
 
         # Beklerken önceki thread hız sınırına takılmış olabilir
         with STATE_LOCK:
@@ -332,7 +367,8 @@ def get_pytefas_data(kodlar, force_refresh=False):
                 "retry_after": cooldown_kalan,
                 "mesaj": f"TEFAS hız sınırına takıldı. Lütfen {cooldown_kalan} saniye bekleyip tekrar deneyin."
             }
-            return sonuclar_fiyat, sonuclar_degisim, detaylar, (not herhangi_ok), hata_bilgisi
+            meta = {"force_cooldown_kalan": force_cooldown_kalan}
+            return sonuclar_fiyat, sonuclar_degisim, detaylar, (not herhangi_ok), hata_bilgisi, meta
 
         bugun = datetime.now(TR_TZ)
         baslangic = (bugun - timedelta(days=LOOKBACK_DAYS)).strftime("%Y-%m-%d")
@@ -410,9 +446,11 @@ def get_pytefas_data(kodlar, force_refresh=False):
                         }
                         bulunanlar.add(kod)
 
-                if yeni_cache:
-                    with STATE_LOCK:
+                with STATE_LOCK:
+                    if yeni_cache:
                         FUND_CACHE.update(yeni_cache)
+                    LAST_LIVE_FETCH_TS = kayit_ts
+                    LAST_LIVE_FETCH_STR = kayit_zamani
 
                 kalan_kodlar -= bulunanlar
                 del df
@@ -455,7 +493,8 @@ def get_pytefas_data(kodlar, force_refresh=False):
                 }
             _mark_error_entries(kalan_kodlar, sonuclar_fiyat, sonuclar_degisim, detaylar, zaman_etiketi)
             herhangi_ok = any(d.get("durum") == "OK" for d in detaylar.values())
-            return sonuclar_fiyat, sonuclar_degisim, detaylar, (not herhangi_ok), hata_bilgisi
+            meta = {"force_cooldown_kalan": force_cooldown_kalan}
+            return sonuclar_fiyat, sonuclar_degisim, detaylar, (not herhangi_ok), hata_bilgisi, meta
 
         with STATE_LOCK:
             TEFAS_DURUM = {
@@ -477,9 +516,23 @@ def get_pytefas_data(kodlar, force_refresh=False):
                 "bulten_tarihi": "-"
             }
 
-        return sonuclar_fiyat, sonuclar_degisim, detaylar, False, None
+        meta = {"force_cooldown_kalan": force_cooldown_kalan}
+        return sonuclar_fiyat, sonuclar_degisim, detaylar, False, None, meta
     finally:
         FETCH_LOCK.release()
+
+
+def _kaynak_ozeti_hesapla(force, detaylar, cooldown_kalan):
+    hepsi_cache = bool(detaylar) and all(d.get("kaynak") == "CACHE" for d in detaylar.values())
+    if cooldown_kalan > 0 and hepsi_cache:
+        return f"Cache (Force Bekleme {cooldown_kalan}s)", "cache-cooldown"
+    if force and cooldown_kalan > 0:
+        return f"Karma (Force Bekleme {cooldown_kalan}s)", "mixed-cooldown"
+    if force:
+        return "Zorla Canlı", "live"
+    if hepsi_cache:
+        return "Cache", "cache"
+    return "TEFAS Canlı", "live"
 
 
 # ============================================================
@@ -487,11 +540,25 @@ def get_pytefas_data(kodlar, force_refresh=False):
 # ============================================================
 @app.route("/health")
 def health_check():
+    simdi = time.time()
+    with STATE_LOCK:
+        last_ts = LAST_LIVE_FETCH_TS
+        last_str = LAST_LIVE_FETCH_STR
+        force_kalan = _get_force_cooldown_remaining(simdi)
+        tefas_cd_kalan = max(0, int(math.ceil(TEFAS_COOLDOWN_UNTIL - simdi)))
+        tefas_aktif = TEFAS_DURUM["aktif"]
+
     return jsonify({
         "status": "ok",
         "version": APP_VERSION,
-        "uptime_sn": int(time.time() - BASLANGIC_ZAMANI),
-        "auth_required": bool(ADMIN_TOKEN)
+        "uptime_sn": int(simdi - BASLANGIC_ZAMANI),
+        "auth_required": bool(ADMIN_TOKEN),
+        "force_cooldown_sec": FORCE_COOLDOWN_SEC,
+        "force_cooldown_kalan_sn": force_kalan,
+        "tefas_cooldown_kalan_sn": tefas_cd_kalan,
+        "last_live_fetch_ts": int(last_ts) if last_ts > 0 else None,
+        "last_live_fetch": last_str if last_ts > 0 else None,
+        "tefas_aktif": tefas_aktif
     })
 
 
@@ -510,10 +577,12 @@ def get_toplu_fiyat():
         return jsonify({})
 
     kod_listesi = list(dict.fromkeys([k.strip() for k in kodlar_str.split(",") if k.strip()]))
+    if not kod_listesi:
+        return jsonify({})
     if len(kod_listesi) > MAX_FUNDS_PER_REQUEST:
         return jsonify({"error": f"Tek istekte en fazla {MAX_FUNDS_PER_REQUEST} fon kodu sorgulanabilir."}), 400
 
-    fiyatlar, _, detaylar, tam_kesinti, hata_bilgisi = get_pytefas_data(kod_listesi, force_refresh=force)
+    fiyatlar, _, detaylar, tam_kesinti, hata_bilgisi, meta = get_pytefas_data(kod_listesi, force_refresh=force)
     sure_ms = (time.time() - t0) * 1000
 
     if tam_kesinti:
@@ -521,14 +590,16 @@ def get_toplu_fiyat():
         log_ekle(istemci_turu(request), "/toplu_fiyat (" + ",".join(kod_listesi) + ")", log_detay, sure_ms, "Hata (503)")
         return _error_503_response(hata_bilgisi)
 
-    kaynak_etiket = (
-        "Zorla Canlı"
-        if force
-        else ("Cache" if all(d.get("kaynak") == "CACHE" for d in detaylar.values()) else "TEFAS Canlı")
-    )
+    cooldown_kalan = meta.get("force_cooldown_kalan", 0)
+    kaynak_etiket, source_header = _kaynak_ozeti_hesapla(force, detaylar, cooldown_kalan)
     durum = "Başarılı" if any(isinstance(v, (int, float)) and v > 0 for v in fiyatlar.values()) else "Kod Yok"
     log_ekle(istemci_turu(request), "/toplu_fiyat (" + ",".join(kod_listesi) + ")", kaynak_etiket, sure_ms, durum)
-    return jsonify(fiyatlar)
+
+    resp = jsonify(fiyatlar)
+    resp.headers["X-Data-Source"] = source_header
+    if cooldown_kalan > 0:
+        resp.headers["X-Force-Cooldown-Remaining"] = str(cooldown_kalan)
+    return resp
 
 
 @app.route("/toplu_degisim")
@@ -546,10 +617,12 @@ def get_toplu_degisim():
         return jsonify({})
 
     kod_listesi = list(dict.fromkeys([k.strip() for k in kodlar_str.split(",") if k.strip()]))
+    if not kod_listesi:
+        return jsonify({})
     if len(kod_listesi) > MAX_FUNDS_PER_REQUEST:
         return jsonify({"error": f"Tek istekte en fazla {MAX_FUNDS_PER_REQUEST} fon kodu sorgulanabilir."}), 400
 
-    _, degisimler, detaylar, tam_kesinti, hata_bilgisi = get_pytefas_data(kod_listesi, force_refresh=force)
+    _, degisimler, detaylar, tam_kesinti, hata_bilgisi, meta = get_pytefas_data(kod_listesi, force_refresh=force)
     sure_ms = (time.time() - t0) * 1000
 
     if tam_kesinti:
@@ -557,14 +630,16 @@ def get_toplu_degisim():
         log_ekle(istemci_turu(request), "/toplu_degisim (" + ",".join(kod_listesi) + ")", log_detay, sure_ms, "Hata (503)")
         return _error_503_response(hata_bilgisi)
 
-    kaynak_etiket = (
-        "Zorla Canlı"
-        if force
-        else ("Cache" if all(d.get("kaynak") == "CACHE" for d in detaylar.values()) else "TEFAS Canlı")
-    )
+    cooldown_kalan = meta.get("force_cooldown_kalan", 0)
+    kaynak_etiket, source_header = _kaynak_ozeti_hesapla(force, detaylar, cooldown_kalan)
     durum = "Başarılı" if any(isinstance(v, (int, float)) for v in degisimler.values()) else "Kod Yok"
     log_ekle(istemci_turu(request), "/toplu_degisim (" + ",".join(kod_listesi) + ")", kaynak_etiket, sure_ms, durum)
-    return jsonify(degisimler)
+
+    resp = jsonify(degisimler)
+    resp.headers["X-Data-Source"] = source_header
+    if cooldown_kalan > 0:
+        resp.headers["X-Force-Cooldown-Remaining"] = str(cooldown_kalan)
+    return resp
 
 
 # ============================================================
@@ -584,20 +659,29 @@ def api_panel_test():
         return jsonify({"sonuclar": {}, "sure_ms": 0})
 
     kod_listesi = list(dict.fromkeys([k.strip() for k in kodlar_str.split(",") if k.strip()]))
+    if not kod_listesi:
+        return jsonify({"sonuclar": {}, "sure_ms": 0})
     if len(kod_listesi) > MAX_FUNDS_PER_REQUEST:
         return jsonify({"error": f"Tek seferde en fazla {MAX_FUNDS_PER_REQUEST} fon kodu test edilebilir."}), 400
 
-    _, _, detaylar, tam_kesinti, hata_bilgisi = get_pytefas_data(kod_listesi, force_refresh=force)
+    _, _, detaylar, tam_kesinti, hata_bilgisi, meta = get_pytefas_data(kod_listesi, force_refresh=force)
     sure_ms = round((time.time() - t0) * 1000, 1)
+    cooldown_kalan = meta.get("force_cooldown_kalan", 0)
+    hepsi_cache = bool(detaylar) and all(d.get("kaynak") == "CACHE" for d in detaylar.values())
 
     if tam_kesinti:
         durum = f"Bekleme ({hata_bilgisi['retry_after']}s)" if hata_bilgisi else "TEFAS Yanıt Yok (503)"
     elif any(d.get("durum") == "OK" for d in detaylar.values()):
-        durum = "Başarılı"
+        durum = f"Cache (Bekleme {cooldown_kalan}s)" if (cooldown_kalan > 0 and hepsi_cache) else "Başarılı"
     else:
         durum = "Kod Bulunamadı"
 
-    log_ekle("Web Panel", "Test (" + ",".join(kod_listesi) + ")", "Zorla Yenile" if force else "Akıllı Sorgu", sure_ms, durum)
+    log_mod = (
+        f"Zorla Bekleme ({cooldown_kalan}s)"
+        if (force and cooldown_kalan > 0)
+        else ("Zorla Yenile" if force else "Akıllı Sorgu")
+    )
+    log_ekle("Web Panel", "Test (" + ",".join(kod_listesi) + ")", log_mod, sure_ms, durum)
     with STATE_LOCK:
         tefas_durum_kopya = dict(TEFAS_DURUM)
 
@@ -607,7 +691,8 @@ def api_panel_test():
         "tefas_durum": tefas_durum_kopya,
         "tefas_hatasi": tam_kesinti,
         "retry_after": hata_bilgisi["retry_after"] if hata_bilgisi else 0,
-        "hata_mesaj": hata_bilgisi["mesaj"] if hata_bilgisi else ""
+        "hata_mesaj": hata_bilgisi["mesaj"] if hata_bilgisi else "",
+        "force_cooldown_kalan": cooldown_kalan
     })
 
 
@@ -638,6 +723,8 @@ def api_sistem_durumu():
             en_yakin_bitis = max(0, int(min(CACHE_SURESI - (simdi - v["ts"]) for v in FUND_CACHE.values())))
         tefas_durum_kopya = dict(TEFAS_DURUM)
         loglar_kopya = list(ISLEM_LOGLARI)
+        last_str = LAST_LIVE_FETCH_STR if LAST_LIVE_FETCH_TS > 0 else None
+        force_kalan = _get_force_cooldown_remaining(simdi)
 
     resp = jsonify({
         "uptime_sn": int(simdi - BASLANGIC_ZAMANI),
@@ -646,6 +733,9 @@ def api_sistem_durumu():
         "cache_kodlar": cache_kodlar,
         "cache_kalan_sn": en_yakin_bitis,
         "cache_ttl": CACHE_SURESI,
+        "force_cooldown_sec": FORCE_COOLDOWN_SEC,
+        "force_cooldown_kalan_sn": force_kalan,
+        "last_live_fetch": last_str,
         "admin_required": bool(ADMIN_TOKEN),
         "tefas_durum": tefas_durum_kopya,
         "loglar": loglar_kopya,
@@ -1060,14 +1150,18 @@ HTML_PANEL = r"""<!DOCTYPE html>
     }
   }, 30000);
 
-  function tefasRozetGuncelle(durum) {
+  function tefasRozetGuncelle(durum, extraInfo) {
     var dot = document.getElementById('tefasDot');
     var text = document.getElementById('tefasText');
     var sub = document.getElementById('tefasMsgSub');
     var last = document.getElementById('lastCheckVal');
 
     last.textContent = durum.son_kontrol || '-';
-    sub.textContent = durum.mesaj || '';
+    var mesaj = durum.mesaj || '';
+    if (extraInfo && extraInfo.force_cooldown_kalan_sn > 0) {
+      mesaj += (mesaj ? ' • ' : '') + 'Force bekleme: ' + extraInfo.force_cooldown_kalan_sn + ' sn';
+    }
+    sub.textContent = mesaj;
 
     if (durum.aktif === true) {
       dot.className = 'dot ok';
@@ -1118,7 +1212,7 @@ HTML_PANEL = r"""<!DOCTYPE html>
         cacheKartSifirla();
       }
 
-      tefasRozetGuncelle(data.tefas_durum);
+      tefasRozetGuncelle(data.tefas_durum, { force_cooldown_kalan_sn: data.force_cooldown_kalan_sn || 0 });
       loglariCiz(data.loglar);
       return true;
     } catch (e) {
@@ -1136,7 +1230,9 @@ HTML_PANEL = r"""<!DOCTYPE html>
     var html = '<table><thead><tr><th>Saat</th><th>Kaynak</th><th>İşlem / Fonlar</th><th>Mod</th><th>Süre</th><th>Durum</th></tr></thead><tbody>';
     for (var i = 0; i < loglar.length; i++) {
       var l = loglar[i];
-      var badgeCls = (l.durum.indexOf('Başarılı') !== -1 || l.durum.indexOf('Temizlendi') !== -1) ? 'live' : 'err';
+      var badgeCls = (l.durum.indexOf('Başarılı') !== -1 || l.durum.indexOf('Temizlendi') !== -1)
+        ? 'live'
+        : (l.durum.indexOf('Cache (Bekleme') !== -1 ? 'cache' : 'err');
       html += '<tr>' +
         '<td class="mono">' + escapeHtml(l.zaman) + '</td>' +
         '<td>' + escapeHtml(l.kaynak) + '</td>' +
@@ -1178,7 +1274,7 @@ HTML_PANEL = r"""<!DOCTYPE html>
         return;
       }
 
-      tefasRozetGuncelle(data.tefas_durum);
+      tefasRozetGuncelle(data.tefas_durum, { force_cooldown_kalan_sn: data.force_cooldown_kalan || 0 });
 
       var kodlar = Object.keys(data.sonuclar);
       if (kodlar.length === 0) {
@@ -1223,11 +1319,20 @@ HTML_PANEL = r"""<!DOCTYPE html>
         geriWrap.style.display = 'none';
         aktifGeriSayimSn = 0;
       } else if (hepsiCache) {
-        kaynakEl.innerHTML = '<span class="badge cache">Önbellekten (Cache)</span>';
+        if (data.force_cooldown_kalan && data.force_cooldown_kalan > 0) {
+          kaynakEl.innerHTML = '<span class="badge cache">Önbellekten (Zorla Yenileme Beklemede: ' + data.force_cooldown_kalan + ' sn)</span>';
+        } else {
+          kaynakEl.innerHTML = '<span class="badge cache">Önbellekten (Cache)</span>';
+        }
         var kalanlar = kodlar.map(function(k) { return data.sonuclar[k].kalan_sn; });
         var minKalan = Math.min.apply(null, kalanlar);
         aktifGeriSayimSn = minKalan;
         document.getElementById('metaGeriSayim').textContent = formatDkSn(minKalan);
+        geriWrap.style.display = 'inline';
+      } else if (data.force_cooldown_kalan && data.force_cooldown_kalan > 0) {
+        kaynakEl.innerHTML = '<span class="badge live">Karma (Kısmi Canlı / Bekleme: ' + data.force_cooldown_kalan + ' sn)</span>';
+        aktifGeriSayimSn = cacheTtlVarsayilan;
+        document.getElementById('metaGeriSayim').textContent = formatDkSn(cacheTtlVarsayilan);
         geriWrap.style.display = 'inline';
       } else {
         kaynakEl.innerHTML = '<span class="badge live">Canlı TEFAS Verisi</span>';
