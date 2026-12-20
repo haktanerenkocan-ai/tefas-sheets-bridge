@@ -1,6 +1,6 @@
-# TEFAS Sheets Bridge & Portföy Yönetim Sistemi (PYS) — `v7.1.2`
+# TEFAS Sheets Bridge & Portföy Yönetim Sistemi (PYS) — `v7.1.3`
 
-[![Version](https://img.shields.io/badge/version-v7.1.2-blue)](https://github.com/haktanerenkocan-ai/tefas-sheets-bridge/releases)
+[![Version](https://img.shields.io/badge/version-v7.1.3-blue)](https://github.com/haktanerenkocan-ai/tefas-sheets-bridge/releases)
 [![Data Source: pytefas](https://img.shields.io/badge/data%20source-pytefas-009688?logo=python&logoColor=white)](https://github.com/mirzazad/pytefas)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-orange)](LICENSE)
@@ -69,7 +69,7 @@ tefas-sheets-bridge/
 ├── render.yaml                   # Render dağıtım ayarları
 ├── requirements.txt              # Üretim Python bağımlılıkları (tam sürüm sabit)
 ├── requirements-dev.txt          # Geliştirme ve test bağımlılıkları (pytest)
-├── tests/test_app.py             # API birim ve hız sınırı (rate-limit) testleri
+├── tests/test_app.py             # API birim, cooldown ve hız sınırı (rate-limit) testleri
 ├── LICENSE                       # GNU Affero General Public License v3.0 (AGPL-3.0)
 ├── SECURITY.md                   # Güvenlik açığı bildirme yönergesi
 └── README.md                     # Kurulum, kullanım ve teknik dokümantasyon
@@ -85,7 +85,7 @@ tefas-sheets-bridge/
 3. **API Bilgilerini Bağlayın:** Kopyaladığınız tabloda **Uzantılar > Apps Script** menüsünü açın, en üstteki `CONFIG` bölümüne kendi sunucu adresinizi yazıp kaydedin:
    ```javascript
    var CONFIG = {
-     API_URL: "https://SIZIN-SERVIS-ADINIZ.onrender.com",
+     API_URL: "[https://SIZIN-SERVIS-ADINIZ.onrender.com](https://SIZIN-SERVIS-ADINIZ.onrender.com)",
      API_KEY: "", // Önerilen: Script Properties ("API_KEY") kullanın
      ...
    };
@@ -108,7 +108,7 @@ tefas-sheets-bridge/
 
 ### Seçenek B: Yerel Bilgisayar (Windows / Linux / macOS)
 ```bash
-git clone https://github.com/haktanerenkocan-ai/tefas-sheets-bridge.git
+git clone [https://github.com/haktanerenkocan-ai/tefas-sheets-bridge.git](https://github.com/haktanerenkocan-ai/tefas-sheets-bridge.git)
 cd tefas-sheets-bridge
 
 python -m venv .venv
@@ -155,6 +155,7 @@ docker run -d --name tefas-bridge --restart unless-stopped -p 8000:8000 -e ADMIN
 | `UNAUTH_RATE_LIMIT_PER_MIN` | İsteğe Bağlı | `20` | Anahtarsız veya yanlış anahtarlı istekler için IP başına dakikalık istek sınırı. |
 | `FETCH_LOCK_WAIT_SEC` | İsteğe Bağlı | `10` | Aynı anda yalnızca tek TEFAS çekimi yapılır. Başka bir çekim sürerken gelen istek en fazla bu kadar saniye bekler, sonra `503` ve `Retry-After` döner. |
 | `TEFAS_RATE_LIMIT_COOLDOWN_SEC` | İsteğe Bağlı | `60` | TEFAS hız sınırına takılınca sunucunun TEFAS'a yeni istek göndermeden beklediği süre (saniye). |
+| `FORCE_COOLDOWN_SEC` | İsteğe Bağlı | `45` | Önbelleği atlayan canlı veri yenileme istekleri (`force=1`) için bekleme süresi (saniye). |
 | `LOOKBACK_DAYS` | İsteğe Bağlı | `15` | TEFAS'tan geriye dönük kaç günlük veri çekileceği (uzun tatillerde boş veri riskini azaltır). |
 | `DEFAULT_FUNDS` | İsteğe Bağlı | `AFT,GUH,KZL,GTL,AK3` | Web panelindeki varsayılan fon listesi. |
 | `APP_TITLE` / `APP_SUBTITLE` | İsteğe Bağlı | Proje adı / alt başlık | Web kontrol panelinde görünen başlık ve alt başlık. |
@@ -172,12 +173,12 @@ Sunucu kök adresine (`https://SIZIN-SERVIS-ADINIZ.onrender.com/`) tarayıcıdan
 
 ## Google E-Tablo Yapılandırması ve Zamanlayıcılar
 
-### `DATA` Sekmesi Sütun Düzeni ve Veri Doğrulama Önerisi
+### `DATA` Sekmesi Sütun Düzeni ve Veri Doğrulama
 | Sütun | Başlık | Açıklama |
 | :--- | :--- | :--- |
 | `A` | `TARİH` | İşlem tarihi (`GG.AA.YYYY`; 2 haneli yıl girişleri de desteklenir, ör. `18.12.26` → `2026`, `70` altı `20xx` / `70–99` arası `19xx`) |
 | `B` | `FON KODU` | 3 harfli TEFAS fon kodu (`GTL`, `KZL`, `AFT` vb.) |
-| `C` | `İŞLEM TÜRÜ` | İzin verilen değerler: `Alış` (`Alım`), `Satış` (`Satım`), `Temettü`, `Kupon`, `Bedelsiz`, `Tasfiye` *(Veri > Veri Doğrulama ile açılır liste yapmanız önerilir)* |
+| `C` | `İŞLEM TÜRÜ` | İzin verilen değerler: `Alış` (`Alım`), `Satış` (`Satım`), `Temettü`, `Kupon`, `Bedelsiz`, `Tasfiye` *(üst menüdeki `dataDogrulamaKur` aracı ile otomatik doğrulama kuralları ve açılır liste tanımlanabilir)* |
 | `D` | `ADET` | Pay / lot miktarı |
 | `E` | `BİRİM FİYAT` | İşlem birim fiyatı |
 | `F` | `TUTAR` | Net işlem tutarı (arşivlenen satırlar `BITEN_ISLEMLER` sekmesine **değer olarak** sabitlenir; `DATA` içinde kalan aktif satırların formülleri korunur) |
@@ -186,7 +187,7 @@ Sunucu kök adresine (`https://SIZIN-SERVIS-ADINIZ.onrender.com/`) tarayıcıdan
 | `I` | `MANUEL` | İstisnai tasfiye nakit ödemeleri (`C` boş bırakılıp `MANUEL > 0` girilirse fon `ANA_SAYFA` üst satırından kaldırıldığında arşivlenir; `Satış` satırlarında da kullanılabilir) |
 
 ### İsteğe Bağlı Google Drive Yedekleme İzni
-Temel `apps_script.js` dosyası gizlilik gereği yalnızca aktif E-Tablo ve harici API erişimi izinlerini ister; tam Google Drive izni talep etmez. Haftalık otomatik yedekleme kullanmak isterseniz Apps Script projenize depodaki **`opsiyonel_drive_yedek.gs`** dosyasını ekleyip `otomatikYedekAlVeTemizle` fonksiyonu için haftalık tetikleyici kurabilirsiniz. Modül; klasör adı (`BACKUP_FOLDER_NAME`), saklama süresi (`BACKUP_RETENTION_DAYS`), saat dilimi (`TIMEZONE`) ve bildirim başlığını (`MENU_NAME`) doğrudan ana `CONFIG` nesnesinden okur *(tanımlı değilse varsayılan değerlere düşer)*, `LockService` ile çakışmaları önler ve yalnızca `" - Yedek ("` ad kalıbındaki süresi dolmuş yedek kopyalarını çöp kutusuna taşır.
+Temel `apps_script.js` dosyası gizlilik gereği yalnızca aktif E-Tablo ve harici API erişimi izinlerini ister; tam Google Drive izni talep etmez. Haftalık otomatik yedekleme kullanmak isterseniz Apps Script projenize depodaki **`opsiyonel_drive_yedek.gs`** dosyasını ekleyip `otomatikYedekAlVeTemizle` fonksiyonu için haftalık tetikleyici kurabilirsiniz. Modül; ana betikle uyumlu çalışarak klasör adı (`BACKUP_FOLDER_NAME`), saklama süresi (`BACKUP_RETENTION_DAYS`), saat dilimi (`TIMEZONE`) ve bildirim başlığını (`MENU_NAME`) doğrudan ana `CONFIG` nesnesinden okur *(tanımlı değilse varsayılan değerlere düşer)*. `LockService` ile çakışma çözümü, `isTrashed` koruması, güvenli temizleme öneki (`" - Yedek ("`), yedek saklama (retention) mantığı ve gelişmiş hata/log yönetimi içerir.
 
 ### Önerilen Zamanlayıcılar (Apps Script Triggers)
 | Fonksiyon | Tetikleyici Türü | Önerilen Sıklık | Görevi |
@@ -209,10 +210,11 @@ Temel `apps_script.js` dosyası gizlilik gereği yalnızca aktif E-Tablo ve hari
 | `=FIFO_MALIYET(kod; data; biten)` | FIFO kuralına göre elde kalan lotların ağırlıklı ortalama maliyetini hesaplar (2 haneli yıl tarihlerini de destekler). Nakit temettü davranışını `CONFIG.TEMETTU_MALIYET_DUSUR` (`true`/`false`) ile değiştirebilirsiniz. |
 
 ### Üst Menü Araçları (`📊 Portföy Yöneticisi`)
-- **🔄 Fiyatları Yenile (Canlı):** Önbelleği atlayarak (`FORCE_`) TEFAS'tan anlık veri çekimini tetikler.
+- **🔄 Fiyatları Yenile (Canlı):** Önbelleği atlayarak (`force=1`) TEFAS'tan anlık veri çekimini tetikler (`FORCE_COOLDOWN_SEC`, varsayılan 45 sn bekleme süresine tabidir).
 - **⚡ Sunucuyu Uyandır:** Sunucu bağlantısını elle test eder.
-- **🧹 Bitenleri Arşivle:** Kapanmış pozisyonları `BITEN_ISLEMLER` sekmesine kırık satır referansı oluşmaması için **değer olarak** yazar, yazımı doğrular ve yalnızca taşınan satırları alttan üste silerek `DATA` içindeki aktif satırların formüllerini korur. Tanınmayan işlem türü veya türü boş bırakılmış ancak adet/tutar girilmiş (`MANUEL` boş) bir satır varsa güvenlik için işlemi durdurur.
-- **📈 Günlük Kayıt Al & 📆 Aylık Performans Mühürle:** Günlük ve aylık kayıtları `GMT+3` saat dilimiyle ve mükerrer satır oluşturmadan `ARSIV` sekmesine işler.
+- **DATA Veri Doğrulama (`dataDogrulamaKur`):** `DATA` sayfası için otomatik veri doğrulama kurallarını (işlem türü açılır listesi vb.) kurar.
+- **🧹 Bitenleri Arşivle:** Kapanmış pozisyonları kısmi tasfiyelerin erken kapatılmasını önleyerek `BITEN_ISLEMLER` sekmesine kırık satır referansı oluşmaması için **tutarlı değer olarak** yazar, yazımı doğrular ve yalnızca taşınan satırları alttan üste silerek `DATA` içindeki aktif satırların formüllerini korur. Tanınmayan işlem türü veya türü boş bırakılmış ancak adet/tutar girilmiş (`MANUEL` boş) bir satır varsa güvenlik için işlemi durdurur.
+- **📈 Günlük Kayıt Al & 📆 Aylık Performans Mühürle:** Güçlendirilmiş doğrulama ve loglama desteğiyle günlük ve aylık kayıtları `GMT+3` saat diliminde, mükerrer satır oluşturmadan `ARSIV` sekmesine işler.
 
 ---
 
@@ -223,8 +225,8 @@ Kimlik doğrulama aktifken (`ADMIN_TOKEN` doluysa) veri ve yönetim uç noktalar
 | Uç Nokta | Metod | Yetki | Açıklama |
 | :--- | :--- | :--- | :--- |
 | `/` | `GET` | Herkese Açık (İşlem için Token) | Yerleşik Web Kontrol Paneli ve canlı fon test arayüzü. |
-| `/health` | `GET` | Herkese Açık | Sunucu sağlık kontrolü; sürüm, çalışma süresi ve kimlik doğrulamanın açık olup olmadığını döndürür. |
-| `/toplu_fiyat?kodlar=GTL,KZL` | `GET` | `X-Api-Key` | Virgülle ayrılmış fon kodlarının son birim fiyatlarını döndürür (`&force=1` önbelleği yeniler). TEFAS'a ulaşılamazsa veya hız sınırına takılırsa `503` ve `Retry-After` başlığı döner; kısmi kesintide çözülemeyen fonlar `"HATA"` değeriyle gelir. |
+| `/health` | `GET` | Herkese Açık | Sunucu sağlık kontrolü; sürüm, çalışma süresi, kimlik doğrulamanın açık olup olmadığı ve canlı veri çekim zaman damgalarını döndürür. |
+| `/toplu_fiyat?kodlar=GTL,KZL` | `GET` | `X-Api-Key` | Virgülle ayrılmış fon kodlarının son birim fiyatlarını döndürür (`&force=1` önbelleği atlayarak canlı çekim yapar ve `FORCE_COOLDOWN_SEC` süresine tabidir). Kısmi TEFAS kesintilerinde yanlış `KOD YOK` uyarısı üretilmez, çözülemeyen fonlar `"HATA"` değeriyle gelir; tam kesinti veya hız sınırında `503` ve `Retry-After` başlığı döner. |
 | `/toplu_degisim?kodlar=GTL,KZL` | `GET` | `X-Api-Key` | Virgülle ayrılmış fon kodlarının günlük yüzde değişim oranlarını döndürür. |
 | `/api/sistem_durumu` | `GET` | `X-Api-Key` | Önbellekteki kayıt sayısı, çalışma süresi (uptime), RAM kullanımı ve yapılandırma özeti. |
 | `/api/panel_test` | `GET` | `X-Api-Key` | Web yönetim paneli üzerinden canlı fon sorgulama testi. |
@@ -232,7 +234,7 @@ Kimlik doğrulama aktifken (`ADMIN_TOKEN` doluysa) veri ve yönetim uç noktalar
 
 ```bash
 curl -H "X-Api-Key: GIZLI_ANAHTAR" \
-  "https://SIZIN-SERVIS-ADINIZ.onrender.com/toplu_fiyat?kodlar=GTL,KZL,AFT"
+  "[https://SIZIN-SERVIS-ADINIZ.onrender.com/toplu_fiyat?kodlar=GTL,KZL,AFT](https://SIZIN-SERVIS-ADINIZ.onrender.com/toplu_fiyat?kodlar=GTL,KZL,AFT)"
 ```
 
 ---
@@ -243,7 +245,7 @@ curl -H "X-Api-Key: GIZLI_ANAHTAR" \
 2. **Nakit Temettü / Kupon:** Varsayılan ayarda (`TEMETTU_MALIYET_DUSUR: true`) nakit temettüler kalan lotların birim maliyetini düşürür; birim maliyeti değiştirmemesini isterseniz `CONFIG` içinden `false` yapabilirsiniz.
 3. **İstisnai Fon Tasfiyesi:**
    - **Manuel işaretleme:** `İŞLEM TÜRÜ` (`C`), `ADET` ve `FİYAT` alanlarını boş bırakıp tahsil edilen nakit tutarı `MANUEL` (`I`) alanına girin. Tasfiye bittiğinde fon kodunu `ANA_SAYFA` üst satırından kaldırıp **🧹 Bitenleri Arşivle** çalıştırın.
-   - **Açık `Tasfiye` türü:** `C` sütununa doğrudan `Tasfiye` yazıldığında fon, `ANA_SAYFA` üst satırından kaldırılmayı beklemeden arşivlenir (`ADET` boş/0 ise FIFO stoku sıfırlanır; kısmi düşüşlerde `Tasfiye` yerine `Satış` kullanın).
+   - **Açık `Tasfiye` türü:** `C` sütununa doğrudan `Tasfiye` yazıldığında fon, `ANA_SAYFA` üst satırından kaldırılmayı beklemeden arşivlenir (`ADET` boş/0 ise FIFO stoku sıfırlanır; kısmi düşüşlerde `Tasfiye` yerine `Satış` kullanın — `bitenleriArsivle` içindeki koruma kısmi tasfiyelerin erken kapatılmasını önler).
    - **Not:** `C` sütunu ile `MANUEL` sütunu boş bırakılıp yalnızca `ADET` veya `TUTAR` girilmiş satırlar artık tasfiye sayılmaz; güvenlik için arşivleme durdurularak uyarı verilir.
 
 ---
@@ -259,9 +261,9 @@ curl -H "X-Api-Key: GIZLI_ANAHTAR" \
 
 ## Sorun Giderme ve Sıkça Sorulan Sorular (SSS)
 
-- **Hücrede `#ERROR! Geçersiz işlem türü` yazıyor:** `DATA!C:C` sütununda izin verilen türler (`Alış`, `Alım`, `Satış`, `Satım`, `Temettü`, `Kupon`, `Bedelsiz`, `Tasfiye`) dışında bir ifade yazılmıştır.
+- **Hücrede `#ERROR! Geçersiz işlem türü` yazıyor:** `DATA!C:C` sütununda izin verilen türler (`Alış`, `Alım`, `Satış`, `Satım`, `Temettü`, `Kupon`, `Bedelsiz`, `Tasfiye`) dışında bir ifade yazılmıştır. Üst menüdeki `dataDogrulamaKur` aracını çalıştırarak açılır liste doğrulaması ekleyebilirsiniz.
 - **Arşivlemede "işlem türü boş bırakılmış ancak adet/tutar girilmiş" uyarısı çıkıyor:** İlgili satırda `DATA!C` ve `MANUEL` (`I`) boşken `ADET` veya `TUTAR` doludur. Uygun işlem türünü seçin (ör. `Alış`, `Satış`, `Tasfiye`) veya manuel tasfiye tutarını `I` sütununa taşıyın.
-- **Fiyat yerine `HATA` görünüyor veya sunucu `503` dönüyor:** TEFAS dakikada 6 istek sınırı uygular. Yenile düğmesine art arda basmayın, `Retry-After` süresi kadar (varsayılan 60 sn) bekleyin. Tablo bu sırada son iyi değeri `(Yedek)` etiketiyle gösterir.
+- **Fiyat yerine `HATA` görünüyor veya sunucu `502` / `503` / `504` dönüyor:** TEFAS dakikada 6 istek sınırı uygular ve canlı yenileme (`force=1`) isteklerinde `FORCE_COOLDOWN_SEC` (varsayılan 45 sn) bekleme devrededir. Yenile düğmesine art arda basmayın, `Retry-After` süresi kadar (varsayılan 60 sn) bekleyin. Kısmi kesintilerde yanlış `KOD YOK` uyarısı üretilmez; bağlantı sorunları `403`, `502`, `503` ve `504` için açıklayıcı mesajlarla raporlanır ve tablo bu sırada son iyi değeri `(Yedek)` etiketiyle gösterir.
 - **Hücrede `YETKİSİZ (403)` yazıyor:** Render'daki `ADMIN_TOKEN` ile Apps Script'teki `API_KEY` (Script Properties veya yedek olarak `CONFIG.API_KEY`) uyuşmuyor.
 - **İlk açılışta zaman aşımı veya `(Yedek)` etiketi görünüyor:** Render ücretsiz servisi uykudan uyanıyor olabilir. `apiUyandir` tetikleyicisini 10–15 dakikada bir çalışacak şekilde kurun.
 
