@@ -1,20 +1,20 @@
 /**
- * TEFAS Sheets Bridge & Portföy Yönetim Motoru (v7.1.3)
- * Geliştirici: Haktan Eren Koçan (haktanerenkocan@gmail.com)
- * Lisans: GNU Affero General Public License v3.0 (AGPL-3.0)
+- TEFAS Sheets Bridge & Portföy Yönetim Motoru (v7.1.3)
+- Geliştirici: Haktan Eren Koçan (haktanerenkocan@gmail.com)
+- Lisans: GNU Affero General Public License v3.0 (AGPL-3.0)
  *
- * Kurulum Notu:
- * - Kendi kişisel tablonuzda CONFIG.API_URL alanını doldurun.
- * - API anahtarınızı kod yerine Apps Script -> Proje Ayarları -> Komut Dosyası
- *   Özellikleri (Script Properties) bölümüne "API_KEY" adıyla eklemeniz önerilir
- *   (boş bırakılırsa CONFIG.API_KEY kullanılır).
- * - Kurulum sonrası menüden "Veri Doğrulama Kur (DATA)" çalıştırarak DATA
- *   sayfasındaki işlem türü açılır listesini ve temel kuralları etkinleştirebilirsiniz.
- * - Açık kaynak şablon paylaşımında API alanlarını varsayılan/boş bırakın.
+- Kurulum Notu:
+- - Kendi kişisel tablonuzda CONFIG.API_URL alanını doldurun.
+- - API anahtarınızı kod yerine Apps Script -> Proje Ayarları -> Komut Dosyası
+-   Özellikleri (Script Properties) bölümüne "API_KEY" adıyla eklemeniz önerilir
+-   (boş bırakılırsa CONFIG.API_KEY kullanılır).
+- - Kurulum sonrası menüden "Veri Doğrulama Kur (DATA)" çalıştırarak DATA
+-   sayfasındaki dinamik işlem türü açılır listesini ve temel kuralları etkinleştirebilirsiniz.
+- - Açık kaynak şablon paylaşımında API alanlarını varsayılan/boş bırakın.
  */
 
 /* ============================================================
-   0. MERKEZİ YAPILANDIRMA (CONFIG)
+0. MERKEZİ YAPILANDIRMA (CONFIG)
    ============================================================ */
 var CONFIG = {
   // 1. API & GÜVENLİK AYARLARI
@@ -95,7 +95,7 @@ function getAuthHeaders() {
 }
 
 /* ============================================================
-   1. MENÜ
+1. MENÜ
    ============================================================ */
 function onOpen() {
   SpreadsheetApp.getUi()
@@ -127,7 +127,7 @@ function driveYedekTetikle() {
 }
 
 /* ============================================================
-   2. GELİŞMİŞ LOG SİSTEMİ
+2. GELİŞMİŞ LOG SİSTEMİ
    ============================================================ */
 var LOG = {
   debug: function(msg) { if (CONFIG.LOG_LEVEL >= 4) Logger.log("[DEBUG] " + msg); },
@@ -137,7 +137,7 @@ var LOG = {
 };
 
 /* ============================================================
-   3. YARDIMCI FONKSİYONLAR
+3. YARDIMCI FONKSİYONLAR
    ============================================================ */
 function safeToast_(ss, msg, title, seconds, isTrigger) {
   if (isTrigger || !ss) return;
@@ -167,7 +167,7 @@ function md5Hex(metin) {
 }
 
 /**
- * Türkçe ("1.234,56") ve uluslararası ("1,234.56" / "0.150563") sayı metinlerini güvenle ayrıştırır.
+- Türkçe ("1.234,56") ve uluslararası ("1,234.56" / "0.150563") sayı metinlerini güvenle ayrıştırır.
  */
 function safeParseFloat(v) {
   if (v === null || v === undefined || v === "") return 0;
@@ -198,9 +198,9 @@ function safeParseFloat(v) {
 }
 
 /**
- * Performans mühürleme için hücre değerinin geçerli sonlu bir sayı olduğunu doğrular.
- * Boş hücreleri, tablo hata kodlarını (#N/A, #DIV/0! vb.) ve metinleri reddeder; null döndürür.
- * "2,64%" veya "%2,64" biçimindeki yüzde metinlerini 0.0264 olarak normalize eder.
+- Performans mühürleme için hücre değerinin geçerli sonlu bir sayı olduğunu doğrular.
+- Boş hücreleri, tablo hata kodlarını (#N/A, #DIV/0! vb.) ve metinleri reddeder; null döndürür.
+- "2,64%" veya "%2,64" biçimindeki yüzde metinlerini 0.0264 olarak normalize eder.
  */
 function parseValidMetric_(val) {
   if (val === null || val === undefined || val === "" || typeof val === "boolean") {
@@ -237,8 +237,8 @@ function parseValidMetric_(val) {
 }
 
 /**
- * Türkçe karakter duyarlı işlem türü normalleştirici.
- * İzin verilen türler dışındaki girişler için "BILINMEYEN" döndürür.
+- Türkçe karakter duyarlı işlem türü normalleştirici.
+- İzin verilen türler dışındaki girişler için "BILINMEYEN" döndürür.
  */
 function normalizeIslemTuru(rawTip) {
   var s = String(rawTip || "").trim();
@@ -302,15 +302,15 @@ function formatAgeTr_(diffMs) {
 }
 
 /* ============================================================
-   4. BULK API + 20 SN BÜTÇE + FON BAZLI KALKAN CACHE + 2B ARALIK
+4. BULK API + 20 SN BÜTÇE + FON BAZLI KALKAN CACHE + 2B ARALIK
    ============================================================ */
 /**
- * TEFAS verilerini toplu çeker; dikey, yatay veya 2B aralık düzenini korur ve
- * her fon kodunu bağımsız yedek önbellekte saklar.
- * @param {Range} fonKodlariAraligi Fon kodlarının bulunduğu hücre aralığı (Örn: B1:E1 veya A2:A10)
- * @param {string} tip "fiyat" veya "degisim"
- * @param {any} refresh Yenileme tetikleyici hücre referansı (Örn: $Y$1)
- * @customfunction
+- TEFAS verilerini toplu çeker; dikey, yatay veya 2B aralık düzenini korur ve
+- her fon kodunu bağımsız yedek önbellekte saklar.
+- @param {Range} fonKodlariAraligi Fon kodlarının bulunduğu hücre aralığı (Örn: B1:E1 veya A2:A10)
+- @param {string} tip "fiyat" veya "degisim"
+- @param {any} refresh Yenileme tetikleyici hücre referansı (Örn: $Y$1)
+- @customfunction
  */
 function FON_TOPLU_CEK(fonKodlariAraligi, tip, refresh) {
   if (fonKodlariAraligi === null || fonKodlariAraligi === undefined || fonKodlariAraligi === "") {
@@ -540,10 +540,10 @@ function FON_TOPLU_CEK(fonKodlariAraligi, tip, refresh) {
 }
 
 /**
- * Aralıktaki en eski fon verisinin ne zaman canlı çekildiğini döndürür.
- * @param {Range} fonKodlariAraligi Fon kodları aralığı (Örn: B1:E1)
- * @param {any} refresh Yenileme tetikleyici hücre referansı (Örn: $Y$1)
- * @customfunction
+- Aralıktaki en eski fon verisinin ne zaman canlı çekildiğini döndürür.
+- @param {Range} fonKodlariAraligi Fon kodları aralığı (Örn: B1:E1)
+- @param {any} refresh Yenileme tetikleyici hücre referansı (Örn: $Y$1)
+- @customfunction
  */
 function VERI_ZAMANI(fonKodlariAraligi, refresh) {
   if (!fonKodlariAraligi) return "-";
@@ -581,10 +581,10 @@ function VERI_ZAMANI(fonKodlariAraligi, refresh) {
 }
 
 /**
- * Aralıktaki en eski fon verisinin yaşını insan okunur biçimde döndürür ("12 dk önce" gibi).
- * @param {Range} fonKodlariAraligi Fon kodları aralığı (Örn: B1:E1)
- * @param {any} refresh Yenileme tetikleyici hücre referansı (Örn: $Y$1)
- * @customfunction
+- Aralıktaki en eski fon verisinin yaşını insan okunur biçimde döndürür ("12 dk önce" gibi).
+- @param {Range} fonKodlariAraligi Fon kodları aralığı (Örn: B1:E1)
+- @param {any} refresh Yenileme tetikleyici hücre referansı (Örn: $Y$1)
+- @customfunction
  */
 function VERI_YASI(fonKodlariAraligi, refresh) {
   if (!fonKodlariAraligi) return "-";
@@ -624,7 +624,7 @@ function VERI_YASI(fonKodlariAraligi, refresh) {
 }
 
 /* ============================================================
-   5. ONEDIT (YÜKSEK HIZLI KATEGORİ & TARİH OTOMASYONU)
+5. ONEDIT (TARİH, KATEGORİ & DİNAMİK İŞLEM TÜRÜ AÇILIR LİSTESİ)
    ============================================================ */
 function onEdit(e) {
   try {
@@ -638,19 +638,32 @@ function onEdit(e) {
     var row = range.getRow();
     var fonKodu = String(range.getValue() || "").toUpperCase().trim();
     var tarihCell = sheet.getRange(row, 1);
+    var turCell = sheet.getRange(row, 3);
     var kategoriCell = sheet.getRange(row, 7);
 
     if (fonKodu === "") {
       tarihCell.clearContent();
+      turCell.clearContent();
+      turCell.clearDataValidations();
       kategoriCell.clearContent();
       return;
     }
 
+    // Tarih boşsa bugünü yaz
     if (!tarihCell.getValue()) {
       var p = Utilities.formatDate(new Date(), CONFIG.TIMEZONE || "GMT+3", "yyyy-MM-dd").split("-");
       tarihCell.setValue(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
     }
 
+    // Sadece bu satırın C sütununa açılır liste ekle
+    var turKurali = SpreadsheetApp.newDataValidation()
+      .requireValueInList(IZINLI_ISLEM_TURLERI, true)
+      .setAllowInvalid(true)
+      .setHelpText("İzin verilen türlerden birini seçin: " + IZINLI_ISLEM_TURLERI.join(", ") + ".")
+      .build();
+    turCell.setDataValidation(turKurali);
+
+    // Kategori eşleştir
     var ana = e.source.getSheetByName(CONFIG.SHEETS.MAIN) || e.source.getSheets()[0];
     if (ana) {
       var lastRow = ana.getLastRow();
@@ -675,14 +688,14 @@ function onEdit(e) {
 }
 
 /* ============================================================
-   6. FIFO MALİYET MOTORU (TEMETTÜ, KUPON, BEDELSİZ & TASFİYE DESTEKLİ)
+6. FIFO MALİYET MOTORU (TEMETTÜ, KUPON, BEDELSİZ & TASFİYE DESTEKLİ)
    ============================================================ */
 /**
- * FIFO yöntemiyle elde kalan lotların ağırlıklı ortalama maliyetini hesaplar.
- * @param {string} fonKodu Hesaplanacak fon kodu
- * @param {Range} dataVerisi Aktif işlemler aralığı (DATA!A2:G)
- * @param {Range} bitenVerisi İsteğe bağlı kapanan işlemler aralığı (BITEN_ISLEMLER!A2:G)
- * @customfunction
+- FIFO yöntemiyle elde kalan lotların ağırlıklı ortalama maliyetini hesaplar.
+- @param {string} fonKodu Hesaplanacak fon kodu
+- @param {Range} dataVerisi Aktif işlemler aralığı (DATA!A2:G)
+- @param {Range} bitenVerisi İsteğe bağlı kapanan işlemler aralığı (BITEN_ISLEMLER!A2:G)
+- @customfunction
  */
 function FIFO_MALIYET(fonKodu, dataVerisi, bitenVerisi) {
   if (!fonKodu || !dataVerisi) return 0;
@@ -766,7 +779,7 @@ function FIFO_MALIYET(fonKodu, dataVerisi, bitenVerisi) {
 }
 
 /* ============================================================
-   7. GÜNLÜK KAYIT (GÜVENLİ & TIMEZONE UYUMLU)
+7. GÜNLÜK KAYIT (GÜVENLİ & TIMEZONE UYUMLU)
    ============================================================ */
 function gunlukKayit(e) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -834,7 +847,7 @@ function gunlukKayit(e) {
 }
 
 /* ============================================================
-   8. ARŞİVLEME (KISMİ TASFİYE KORUMALI), PERFORMANS MÜHÜRÜ & ZAMANLAYICILAR
+8. ARŞİVLEME (KISMİ TASFİYE KORUMALI), PERFORMANS MÜHÜRÜ & ZAMANLAYICILAR
    ============================================================ */
 function bitenleriArsivle(e) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1123,7 +1136,7 @@ function otomatikYenile(e) {
 }
 
 /* ============================================================
-   9. API UYANDIRMA (AKILLI KEEP-ALIVE & SAĞLIK RAPORU)
+9. API UYANDIRMA (AKILLI KEEP-ALIVE & SAĞLIK RAPORU)
    ============================================================ */
 function apiUyandir(e) {
   if (e) {
@@ -1218,15 +1231,8 @@ function apiUyandir(e) {
 }
 
 /* ============================================================
-   10. DATA SAYFASI VERİ DOĞRULAMA KURULUMU
+10. DATA SAYFASI VERİ DOĞRULAMA KURULUMU (ESNETİLMİŞ, DİNAMİK & E SÜTUNU SERBEST)
    ============================================================ */
-/**
- * DATA sekmesine temel veri doğrulama kurallarını uygular:
- * - A sütunu: Geçerli tarih
- * - C sütunu: İşlem türü açılır listesi (Alış, Satış, Temettü, Kupon, Bedelsiz, Tasfiye)
- * - D sütunu: Adet (>= 0)
- * - E sütunu: Birim Fiyat (>= 0)
- */
 function dataDogrulamaKur(e) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   try {
@@ -1244,39 +1250,45 @@ function dataDogrulamaKur(e) {
 
     var rowCount = maxRows - 1;
 
+    // Önce eski kuralları tamamen temizle (E sütunu dahil)
+    data.getRange(2, 1, rowCount, 1).clearDataValidations();
+    data.getRange(2, 3, rowCount, 1).clearDataValidations();
+    data.getRange(2, 4, rowCount, 2).clearDataValidations();
+
+    // Esnetilmiş kurallar (setAllowInvalid(true) -> uyarı verir, engellemez)
     var tarihKurali = SpreadsheetApp.newDataValidation()
       .requireDate()
-      .setAllowInvalid(false)
+      .setAllowInvalid(true)
       .setHelpText("Geçerli bir tarih girin (Örn: GG.AA.YYYY).")
       .build();
 
     var turKurali = SpreadsheetApp.newDataValidation()
       .requireValueInList(IZINLI_ISLEM_TURLERI, true)
-      .setAllowInvalid(false)
+      .setAllowInvalid(true)
       .setHelpText("İzin verilen türlerden birini seçin: " + IZINLI_ISLEM_TURLERI.join(", ") + ".")
       .build();
 
     var adetKurali = SpreadsheetApp.newDataValidation()
       .requireNumberGreaterThanOrEqualTo(0)
-      .setAllowInvalid(false)
-      .setHelpText("Adet değeri 0 veya pozitif bir sayı olmalıdır (nakit temettü veya tam tasfiye için 0/boş bırakılabilir).")
-      .build();
-
-    var fiyatKurali = SpreadsheetApp.newDataValidation()
-      .requireNumberGreaterThanOrEqualTo(0)
-      .setAllowInvalid(false)
-      .setHelpText("Birim fiyat 0 veya pozitif bir sayı olmalıdır (bedelsiz veya tasfiye için 0/boş bırakılabilir).")
+      .setAllowInvalid(true)
+      .setHelpText("Adet değeri 0 veya pozitif bir sayı olmalıdır.")
       .build();
 
     data.getRange(2, 1, rowCount, 1).setDataValidation(tarihKurali);
-    data.getRange(2, 3, rowCount, 1).setDataValidation(turKurali);
     data.getRange(2, 4, rowCount, 1).setDataValidation(adetKurali);
-    data.getRange(2, 5, rowCount, 1).setDataValidation(fiyatKurali);
 
-    LOG.info("DATA veri doğrulama kuralları uygulandı (satır 2-" + maxRows + ").");
+    // C sütunu açılır listesini SADECE B sütununda fon kodu olan satırlara koy
+    var bValues = data.getRange(2, 2, rowCount, 1).getValues();
+    for (var i = 0; i < bValues.length; i++) {
+      if (String(bValues[i][0] || "").trim() !== "") {
+        data.getRange(i + 2, 3).setDataValidation(turKurali);
+      }
+    }
+
+    LOG.info("DATA doğrulama kuralları uygulandı (E sütunu hariç, C sütunu dinamik).");
     safeToast_(
       ss,
-      "DATA doğrulama kuralları kuruldu (A: Tarih, C: İşlem Türü listesi, D: Adet >= 0, E: Fiyat >= 0).",
+      "DATA kuralları güncellendi: E sütunu temizlendi, C açılır listesi sadece dolu satırlarda aktif.",
       CONFIG.MENU_NAME,
       6,
       e
@@ -1288,7 +1300,7 @@ function dataDogrulamaKur(e) {
 }
 
 /* ============================================================
-   11. OPSİYONEL GOOGLE DRIVE YEDEKLEME MODÜLÜ BİLGİLENDİRMESİ
+11. OPSİYONEL GOOGLE DRIVE YEDEKLEME MODÜLÜ BİLGİLENDİRMESİ
    ============================================================
    Not: Bu ana betikte en az yetki ilkesi gereği DriveApp kullanılmamıştır.
    Otomatik Google Drive yedeklemesi kullanmak isterseniz, GitHub deposundaki
