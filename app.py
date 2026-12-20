@@ -1,5 +1,5 @@
 # ============================================================
-# TEFAS Sheets Bridge (v7.1.3)
+# TEFAS Sheets Bridge (v7.1.4)
 # Copyright (C) 2026 Haktan Eren Koçan (haktanerenkocan@gmail.com)
 # Lisans: GNU Affero General Public License v3.0 (AGPL-3.0)
 # ============================================================
@@ -23,7 +23,7 @@ tefas_crawler = Crawler()
 # ============================================================
 # ORTAM DEĞİŞKENLERİ & YAPILANDIRMA
 # ============================================================
-APP_VERSION = "v7.1.3"
+APP_VERSION = "v7.1.4"
 APP_TITLE = os.environ.get("APP_TITLE", "TEFAS SHEETS BRIDGE")
 APP_SUBTITLE = os.environ.get("APP_SUBTITLE", "Açık Kaynak TEFAS Veri Köprüsü & Canlı İzleme Paneli")
 DEFAULT_FUNDS_RAW = os.environ.get("DEFAULT_FUNDS", "AFT,GUH,KZL,GTL,AK3")
