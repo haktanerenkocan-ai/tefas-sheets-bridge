@@ -18,6 +18,9 @@ def reset_state(monkeypatch):
             "son_kontrol": "-",
         })
     monkeypatch.setattr(bridge, "TEFAS_COOLDOWN_UNTIL", 0.0)
+    monkeypatch.setattr(bridge, "LAST_LIVE_FETCH_TS", 0.0)
+    monkeypatch.setattr(bridge, "LAST_LIVE_FETCH_STR", "-")
+    monkeypatch.setattr(bridge, "FORCE_COOLDOWN_SEC", 45)
     monkeypatch.setattr(bridge, "ADMIN_TOKEN", "")
     monkeypatch.setattr(bridge, "RATE_LIMIT_PER_MIN", 60)
     monkeypatch.setattr(bridge, "UNAUTH_RATE_LIMIT_PER_MIN", 20)
@@ -34,6 +37,12 @@ def test_health_minimal(monkeypatch):
     data = res.get_json()
     assert res.status_code == 200
     assert data["version"] == bridge.APP_VERSION
+    assert data["force_cooldown_sec"] == 45
+    assert data["force_cooldown_kalan_sn"] == 0
+    assert data["tefas_cooldown_kalan_sn"] == 0
+    assert data["last_live_fetch_ts"] is None
+    assert data["last_live_fetch"] is None
+    assert data["tefas_aktif"] is None
     assert "ram_mb" not in data
     assert "cache_adet" not in data
 
@@ -64,9 +73,108 @@ def test_normal_fetch_and_cache(monkeypatch):
     assert r2.get_json() == {"AFT": 1.05}
     assert calls["count"] == 1
 
-    # force=1 cache'i atlamalı
+    # Bekleme süresi dolduktan sonra force=1 cache'i atlamalı
+    monkeypatch.setattr(bridge, "LAST_LIVE_FETCH_TS", time.time() - bridge.FORCE_COOLDOWN_SEC - 1)
     r3 = client.get("/toplu_fiyat?kodlar=AFT&force=1")
     assert r3.status_code == 200
+    assert calls["count"] == 2
+
+
+def test_force_cooldown_uses_cache_and_updates_health(monkeypatch):
+    calls = {"count": 0}
+
+    def fake_fetch(start, end, kind="YAT"):
+        calls["count"] += 1
+        if kind == "YAT":
+            return mock_df([
+                {"fund_code": "AFT", "date": "2026-12-15", "price": 1.05}
+            ])
+        return pd.DataFrame()
+
+    monkeypatch.setattr(bridge.tefas_crawler, "fetch", fake_fetch)
+    client = bridge.app.test_client()
+
+    # İlk canlı çekim
+    r1 = client.get("/toplu_fiyat?kodlar=AFT")
+    assert r1.status_code == 200
+    assert r1.headers.get("X-Data-Source") == "live"
+    assert calls["count"] == 1
+
+    # /health son canlı çekim ve kalan cooldown süresini göstermeli
+    h = client.get("/health").get_json()
+    assert isinstance(h["last_live_fetch_ts"], int)
+    assert isinstance(h["last_live_fetch"], str) and h["last_live_fetch"] != "-"
+    assert h["force_cooldown_kalan_sn"] >= 1
+    assert h["tefas_aktif"] is True
+
+    # Bekleme penceresi içindeki force=1 önbellekten dönmeli
+    r2 = client.get("/toplu_fiyat?kodlar=AFT&force=1")
+    assert r2.status_code == 200
+    assert r2.get_json() == {"AFT": 1.05}
+    assert calls["count"] == 1
+    assert r2.headers.get("X-Data-Source") == "cache-cooldown"
+    assert int(r2.headers.get("X-Force-Cooldown-Remaining")) >= 1
+
+    # Panel testi de cooldown bilgisini döndürmeli
+    p = client.get("/api/panel_test?kodlar=AFT&force=1")
+    assert p.status_code == 200
+    pdata = p.get_json()
+    assert pdata["force_cooldown_kalan"] >= 1
+    assert pdata["sonuclar"]["AFT"]["kaynak"] == "CACHE"
+    assert calls["count"] == 1
+
+    # Bekleme süresi dolunca force=1 yeniden canlı çekmeli
+    monkeypatch.setattr(bridge, "LAST_LIVE_FETCH_TS", time.time() - bridge.FORCE_COOLDOWN_SEC - 1)
+    r3 = client.get("/toplu_fiyat?kodlar=AFT&force=1")
+    assert r3.status_code == 200
+    assert r3.headers.get("X-Data-Source") == "live"
+    assert calls["count"] == 2
+
+
+def test_force_cooldown_still_fetches_uncached_fund(monkeypatch):
+    calls = {"count": 0}
+
+    def fake_fetch(start, end, kind="YAT"):
+        calls["count"] += 1
+        if kind == "YAT":
+            return mock_df([
+                {"fund_code": "AFT", "date": "2026-12-15", "price": 1.05},
+                {"fund_code": "KZL", "date": "2026-12-15", "price": 25.00},
+            ])
+        return pd.DataFrame()
+
+    monkeypatch.setattr(bridge.tefas_crawler, "fetch", fake_fetch)
+    client = bridge.app.test_client()
+
+    r1 = client.get("/toplu_fiyat?kodlar=AFT")
+    assert r1.status_code == 200
+    assert calls["count"] == 1
+
+    # KZL önbellekte olmadığı için cooldown sırasında da çekilmeli; AFT cache'ten gelmeli
+    r2 = client.get("/toplu_fiyat?kodlar=AFT,KZL&force=1")
+    assert r2.status_code == 200
+    assert r2.get_json() == {"AFT": 1.05, "KZL": 25.00}
+    assert calls["count"] == 2
+    assert r2.headers.get("X-Data-Source") == "mixed-cooldown"
+
+
+def test_force_cooldown_zero_disables_limit(monkeypatch):
+    monkeypatch.setattr(bridge, "FORCE_COOLDOWN_SEC", 0)
+    calls = {"count": 0}
+
+    def fake_fetch(start, end, kind="YAT"):
+        calls["count"] += 1
+        if kind == "YAT":
+            return mock_df([
+                {"fund_code": "AFT", "date": "2026-12-15", "price": 1.05}
+            ])
+        return pd.DataFrame()
+
+    monkeypatch.setattr(bridge.tefas_crawler, "fetch", fake_fetch)
+    client = bridge.app.test_client()
+
+    assert client.get("/toplu_fiyat?kodlar=AFT").status_code == 200
+    assert client.get("/toplu_fiyat?kodlar=AFT&force=1").status_code == 200
     assert calls["count"] == 2
 
 
