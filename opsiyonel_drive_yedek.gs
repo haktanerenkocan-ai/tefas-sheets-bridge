@@ -1,5 +1,5 @@
 /**
- * İSTEĞE BAĞLI MODÜL: Haftalık Otomatik Google Drive Yedekleme (v7.1.3)
+ * İSTEĞE BAĞLI MODÜL: Haftalık Otomatik Google Drive Yedekleme (v7.1.4)
  * Ana betikteki CONFIG.BACKUP_FOLDER_NAME, CONFIG.BACKUP_RETENTION_DAYS,
  * CONFIG.TIMEZONE ve CONFIG.MENU_NAME ayarlarını okur; tanımlı değilse
  * varsayılan değerleri kullanır.
