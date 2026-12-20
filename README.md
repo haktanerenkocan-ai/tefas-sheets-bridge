@@ -85,7 +85,7 @@ tefas-sheets-bridge/
 3. **API Bilgilerini Bağlayın:** Kopyaladığınız tabloda **Uzantılar > Apps Script** menüsünü açın, en üstteki `CONFIG` bölümüne kendi sunucu adresinizi yazıp kaydedin:
    ```javascript
    var CONFIG = {
-     API_URL: "[https://SIZIN-SERVIS-ADINIZ.onrender.com](https://SIZIN-SERVIS-ADINIZ.onrender.com)",
+     API_URL: "https://SIZIN-SERVIS-ADINIZ.onrender.com",
      API_KEY: "", // Önerilen: Script Properties ("API_KEY") kullanın
      ...
    };
@@ -108,7 +108,7 @@ tefas-sheets-bridge/
 
 ### Seçenek B: Yerel Bilgisayar (Windows / Linux / macOS)
 ```bash
-git clone [https://github.com/haktanerenkocan-ai/tefas-sheets-bridge.git](https://github.com/haktanerenkocan-ai/tefas-sheets-bridge.git)
+git clone https://github.com/haktanerenkocan-ai/tefas-sheets-bridge.git
 cd tefas-sheets-bridge
 
 python -m venv .venv
@@ -153,6 +153,8 @@ docker run -d --name tefas-bridge --restart unless-stopped -p 8000:8000 -e ADMIN
 | `MAX_FUNDS_PER_REQUEST` | İsteğe Bağlı | `50` | Tek bir toplu istekte sorgulanabilecek maksimum fon kodu sayısı. |
 | `RATE_LIMIT_PER_MIN` | İsteğe Bağlı | `60` | Doğru anahtarla gelen istekler için IP başına dakikalık istek sınırı. |
 | `UNAUTH_RATE_LIMIT_PER_MIN` | İsteğe Bağlı | `20` | Anahtarsız veya yanlış anahtarlı istekler için IP başına dakikalık istek sınırı. |
+| `FETCH_LOCK_WAIT_SEC` | İsteğe Bağlı | `10` | Aynı anda yalnızca tek TEFAS çekimi yapılır. Başka bir çekim sürerken gelen istek en fazla bu kadar saniye bekler, sonra `503` ve `Retry-After` döner. |
+| `TEFAS_RATE_LIMIT_COOLDOWN_SEC` | İsteğe Bağlı | `60` | TEFAS hız sınırına takılınca sunucunun TEFAS'a yeni istek göndermeden beklediği süre (saniye). |
 | `LOOKBACK_DAYS` | İsteğe Bağlı | `15` | TEFAS'tan geriye dönük kaç günlük veri çekileceği (uzun tatillerde boş veri riskini azaltır). |
 | `DEFAULT_FUNDS` | İsteğe Bağlı | `AFT,GUH,KZL,GTL,AK3` | Web panelindeki varsayılan fon listesi. |
 | `APP_TITLE` / `APP_SUBTITLE` | İsteğe Bağlı | Proje adı / alt başlık | Web kontrol panelinde görünen başlık ve alt başlık. |
@@ -222,7 +224,7 @@ Kimlik doğrulama aktifken (`ADMIN_TOKEN` doluysa) veri ve yönetim uç noktalar
 | :--- | :--- | :--- | :--- |
 | `/` | `GET` | Herkese Açık (İşlem için Token) | Yerleşik Web Kontrol Paneli ve canlı fon test arayüzü. |
 | `/health` | `GET` | Herkese Açık | Sunucu sağlık kontrolü; sürüm, çalışma süresi ve kimlik doğrulamanın açık olup olmadığını döndürür. |
-| `/toplu_fiyat?kodlar=GTL,KZL` | `GET` | `X-Api-Key` | Virgülle ayrılmış fon kodlarının son birim fiyatlarını döndürür (`&force=1` önbelleği yeniler). |
+| `/toplu_fiyat?kodlar=GTL,KZL` | `GET` | `X-Api-Key` | Virgülle ayrılmış fon kodlarının son birim fiyatlarını döndürür (`&force=1` önbelleği yeniler). TEFAS'a ulaşılamazsa veya hız sınırına takılırsa `503` ve `Retry-After` başlığı döner; kısmi kesintide çözülemeyen fonlar `"HATA"` değeriyle gelir. |
 | `/toplu_degisim?kodlar=GTL,KZL` | `GET` | `X-Api-Key` | Virgülle ayrılmış fon kodlarının günlük yüzde değişim oranlarını döndürür. |
 | `/api/sistem_durumu` | `GET` | `X-Api-Key` | Önbellekteki kayıt sayısı, çalışma süresi (uptime), RAM kullanımı ve yapılandırma özeti. |
 | `/api/panel_test` | `GET` | `X-Api-Key` | Web yönetim paneli üzerinden canlı fon sorgulama testi. |
@@ -230,7 +232,7 @@ Kimlik doğrulama aktifken (`ADMIN_TOKEN` doluysa) veri ve yönetim uç noktalar
 
 ```bash
 curl -H "X-Api-Key: GIZLI_ANAHTAR" \
-  "[https://SIZIN-SERVIS-ADINIZ.onrender.com/toplu_fiyat?kodlar=GTL,KZL,AFT](https://SIZIN-SERVIS-ADINIZ.onrender.com/toplu_fiyat?kodlar=GTL,KZL,AFT)"
+  "https://SIZIN-SERVIS-ADINIZ.onrender.com/toplu_fiyat?kodlar=GTL,KZL,AFT"
 ```
 
 ---
@@ -259,6 +261,7 @@ curl -H "X-Api-Key: GIZLI_ANAHTAR" \
 
 - **Hücrede `#ERROR! Geçersiz işlem türü` yazıyor:** `DATA!C:C` sütununda izin verilen türler (`Alış`, `Alım`, `Satış`, `Satım`, `Temettü`, `Kupon`, `Bedelsiz`, `Tasfiye`) dışında bir ifade yazılmıştır.
 - **Arşivlemede "işlem türü boş bırakılmış ancak adet/tutar girilmiş" uyarısı çıkıyor:** İlgili satırda `DATA!C` ve `MANUEL` (`I`) boşken `ADET` veya `TUTAR` doludur. Uygun işlem türünü seçin (ör. `Alış`, `Satış`, `Tasfiye`) veya manuel tasfiye tutarını `I` sütununa taşıyın.
+- **Fiyat yerine `HATA` görünüyor veya sunucu `503` dönüyor:** TEFAS dakikada 6 istek sınırı uygular. Yenile düğmesine art arda basmayın, `Retry-After` süresi kadar (varsayılan 60 sn) bekleyin. Tablo bu sırada son iyi değeri `(Yedek)` etiketiyle gösterir.
 - **Hücrede `YETKİSİZ (403)` yazıyor:** Render'daki `ADMIN_TOKEN` ile Apps Script'teki `API_KEY` (Script Properties veya yedek olarak `CONFIG.API_KEY`) uyuşmuyor.
 - **İlk açılışta zaman aşımı veya `(Yedek)` etiketi görünüyor:** Render ücretsiz servisi uykudan uyanıyor olabilir. `apiUyandir` tetikleyicisini 10–15 dakikada bir çalışacak şekilde kurun.
 
