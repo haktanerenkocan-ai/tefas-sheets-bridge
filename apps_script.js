@@ -1,5 +1,5 @@
 /**
-- TEFAS Sheets Bridge & Portföy Yönetim Motoru (v7.1.3)
+- TEFAS Sheets Bridge & Portföy Yönetim Motoru (v7.1.4)
 - Geliştirici: Haktan Eren Koçan (haktanerenkocan@gmail.com)
 - Lisans: GNU Affero General Public License v3.0 (AGPL-3.0)
  *
